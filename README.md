@@ -1,32 +1,32 @@
 # Nutri Agent MVP
 
-A local-first nutrition tracker inspired by OpenNutriTracker, with a constrained
-agent for planning and analysis.
+一个受 OpenNutriTracker 启发、以本地数据为核心的营养追踪应用，并通过受限 Agent
+提供饮食规划与分析能力。
 
-## What is implemented
+## 已实现功能
 
-- Pantry-aware daily meal-plan drafts.
-- Deterministic nutrition arithmetic and plan-vs-actual reconciliation.
-- Evening review with planned, completed, substituted, and extra items.
-- Agent chat with proposed (never automatic) long-term memory updates.
-- Nutrition-label image parsing through a vision-capable model.
-- Flutter mobile client skeleton with encrypted/local-storage-ready boundaries.
-- Node.js API powered by `@earendil-works/pi-agent-core` and `pi-ai`.
+- 根据家中现有食材生成每日饮食计划草案。
+- 使用确定性算法计算营养数据，并核对计划与实际摄入。
+- 晚间复盘计划内已完成、替换和额外摄入的食物。
+- 支持 Agent 对话，并以“建议”的形式更新长期记忆，绝不自动写入。
+- 通过支持视觉能力的模型解析营养成分表图片。
+- 提供 Flutter 移动客户端骨架，预留加密和本地存储边界。
+- 提供基于 `@earendil-works/pi-agent-core` 和 `pi-ai` 的 Node.js API。
 
-The mobile app owns the source of truth. The API is stateless: each request carries
-only the profile, pantry, plan, and intake context required for that operation.
+移动应用是数据的唯一事实来源。API 本身不保存状态：每次请求只携带当前操作所需的
+用户资料、家中食材、饮食计划和实际摄入记录。
 
-## Repository layout
+## 仓库结构
 
 ```text
-apps/api       Node.js + TypeScript agent API
-apps/mobile    Flutter client
-contracts      HTTP contract and example payloads
+apps/api       Node.js + TypeScript Agent API
+apps/mobile    Flutter 客户端
+contracts      HTTP 接口契约与示例请求
 ```
 
-## Run the API
+## 运行 API
 
-Requirements: Node.js 22.19 or newer.
+环境要求：Node.js 22.19 或更高版本。
 
 ```powershell
 Copy-Item .env.example .env
@@ -34,18 +34,18 @@ npm install
 npm run dev
 ```
 
-Without an API key, set `AGENT_DISABLED=true`. Planning and review still work via
-the deterministic fallback, which is also what the tests exercise.
+如果暂时没有 API Key，请设置 `AGENT_DISABLED=true`。饮食规划和晚间复盘仍可通过
+确定性降级逻辑正常工作，自动化测试使用的也是这套逻辑。
 
-Health check:
+健康检查：
 
 ```powershell
 Invoke-RestMethod http://localhost:8787/health
 ```
 
-## Run the Flutter app
+## 运行 Flutter 应用
 
-Requirements: Flutter 3.32+ and Dart 3.8+.
+环境要求：Flutter 3.32+ 和 Dart 3.8+。
 
 ```powershell
 cd apps/mobile
@@ -53,20 +53,19 @@ flutter pub get
 flutter run --dart-define=AGENT_API_URL=http://10.0.2.2:8787
 ```
 
-Android Emulator uses `10.0.2.2` for the host machine. For iOS Simulator use
-`http://127.0.0.1:8787`; for a physical device use the host LAN address.
+Android 模拟器使用 `10.0.2.2` 访问宿主机。iOS 模拟器请使用
+`http://127.0.0.1:8787`；真机请使用宿主机的局域网地址。
 
-## Safety boundaries
+## 安全边界
 
-- The Pi coding-agent package is not used. Only the minimal agent and model SDKs
-  are installed.
-- The agent has no shell, filesystem, browser, network, or database tool.
-- Nutrition totals are recalculated by application code after every agent draft.
-- Writes and memory changes are returned as proposals for explicit confirmation.
-- This is not a medical device and must not provide diagnosis or treatment advice.
+- 不使用 Pi coding-agent 包，只安装最精简的 Agent 与模型 SDK。
+- Agent 不具备 Shell、文件系统、浏览器、网络或数据库工具权限。
+- Agent 每次生成草案后，应用代码都会重新计算营养总量。
+- 数据写入和记忆变更只会作为建议返回，必须由用户明确确认。
+- 本项目不是医疗器械，不应提供诊断或治疗建议。
 
-## License note
+## 许可证说明
 
-This scaffold is newly written and does not copy OpenNutriTracker source. If you
-later copy or modify OpenNutriTracker's GPLv3 code, the distributed derivative app
-must comply with GPLv3. Pi's SDK packages are MIT licensed.
+本项目脚手架为全新编写，未复制 OpenNutriTracker 的源代码。如果后续复制或修改
+OpenNutriTracker 的 GPLv3 代码，分发的衍生应用必须遵守 GPLv3。Pi SDK 包采用
+MIT 许可证。
