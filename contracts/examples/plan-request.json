@@ -1,0 +1,43 @@
+{
+  "date": "2026-08-17",
+  "profile": {
+    "targetKcal": 1800,
+    "goal": "maintain",
+    "allergies": [],
+    "dislikes": ["香菜"]
+  },
+  "pantry": [
+    {
+      "id": "eggs",
+      "name": "鸡蛋",
+      "amount": 8,
+      "unit": "个",
+      "gramsAvailable": 400,
+      "nutritionPer100g": {
+        "kcal": 143,
+        "proteinG": 12.6,
+        "carbsG": 0.7,
+        "fatG": 9.5,
+        "fiberG": 0
+      }
+    },
+    {
+      "id": "rice",
+      "name": "熟米饭",
+      "amount": 600,
+      "unit": "g",
+      "nutritionPer100g": {
+        "kcal": 130,
+        "proteinG": 2.4,
+        "carbsG": 28.2,
+        "fatG": 0.3,
+        "fiberG": 0.4
+      }
+    }
+  ],
+  "memory": {
+    "preferences": ["早餐准备时间不超过10分钟"],
+    "avoidances": [],
+    "notes": []
+  }
+}

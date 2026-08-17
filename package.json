@@ -1,0 +1,19 @@
+{
+  "name": "nutri-agent",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "workspaces": [
+    "apps/api"
+  ],
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "scripts": {
+    "dev": "npm run dev --workspace=@nutri-agent/api",
+    "start": "npm run start --workspace=@nutri-agent/api",
+    "test": "npm run test --workspace=@nutri-agent/api",
+    "typecheck": "npm run typecheck --workspace=@nutri-agent/api"
+  }
+}
+

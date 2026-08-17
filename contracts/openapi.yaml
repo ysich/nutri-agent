@@ -1,0 +1,138 @@
+openapi: 3.1.0
+info:
+  title: Nutri Agent API
+  version: 0.1.0
+  description: Stateless agent API. The mobile client remains the source of truth.
+servers:
+  - url: http://localhost:8787
+paths:
+  /health:
+    get:
+      responses:
+        "200":
+          description: Service status
+  /v1/plan:
+    post:
+      summary: Draft a pantry-aware daily plan
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PlanRequest"
+      responses:
+        "200":
+          description: Agent or deterministic plan
+  /v1/review:
+    post:
+      summary: Compare a plan with actual intake
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [plan, actual]
+              properties:
+                plan: { $ref: "#/components/schemas/DailyPlan" }
+                actual:
+                  type: array
+                  items: { $ref: "#/components/schemas/ActualIntake" }
+      responses:
+        "200":
+          description: Deterministic metrics plus optional agent narrative
+  /v1/chat:
+    post:
+      summary: Analyze explicitly supplied nutrition context
+      responses:
+        "200":
+          description: Assistant text and uncommitted memory proposals
+  /v1/label/parse:
+    post:
+      summary: Parse a nutrition label image
+      responses:
+        "200":
+          description: Normalized and validated label values
+components:
+  schemas:
+    Nutrients:
+      type: object
+      required: [kcal, proteinG, carbsG, fatG, fiberG]
+      properties:
+        kcal: { type: number, minimum: 0 }
+        proteinG: { type: number, minimum: 0 }
+        carbsG: { type: number, minimum: 0 }
+        fatG: { type: number, minimum: 0 }
+        fiberG: { type: number, minimum: 0 }
+    PantryItem:
+      type: object
+      required: [id, name, amount, unit]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        amount: { type: number }
+        unit: { type: string }
+        gramsAvailable: { type: number }
+        expiresOn: { type: string, format: date }
+        nutritionPer100g: { $ref: "#/components/schemas/Nutrients" }
+    UserProfile:
+      type: object
+      required: [targetKcal, goal, allergies, dislikes]
+      properties:
+        targetKcal: { type: number, minimum: 800, maximum: 6000 }
+        goal: { enum: [lose, maintain, gain] }
+        allergies: { type: array, items: { type: string } }
+        dislikes: { type: array, items: { type: string } }
+        diet: { type: string }
+    PlanRequest:
+      type: object
+      required: [date, profile, pantry]
+      properties:
+        date: { type: string, format: date }
+        profile: { $ref: "#/components/schemas/UserProfile" }
+        pantry:
+          type: array
+          items: { $ref: "#/components/schemas/PantryItem" }
+        recentSummary: { type: string }
+    PlannedFood:
+      type: object
+      required: [id, foodId, name, amountGrams, nutrients]
+      properties:
+        id: { type: string }
+        foodId: { type: string }
+        name: { type: string }
+        amountGrams: { type: number }
+        nutrients: { $ref: "#/components/schemas/Nutrients" }
+        pantryItemId: { type: string }
+    PlannedMeal:
+      type: object
+      required: [id, slot, title, items, nutrients]
+      properties:
+        id: { type: string }
+        slot: { enum: [breakfast, lunch, dinner, snack] }
+        title: { type: string }
+        items: { type: array, items: { $ref: "#/components/schemas/PlannedFood" } }
+        nutrients: { $ref: "#/components/schemas/Nutrients" }
+    DailyPlan:
+      type: object
+      required: [id, date, targetKcal, meals, nutrients, rationale, warnings]
+      properties:
+        id: { type: string }
+        date: { type: string }
+        targetKcal: { type: number }
+        meals: { type: array, items: { $ref: "#/components/schemas/PlannedMeal" } }
+        nutrients: { $ref: "#/components/schemas/Nutrients" }
+        rationale: { type: string }
+        warnings: { type: array, items: { type: string } }
+    ActualIntake:
+      type: object
+      required: [id, slot, name, nutrients, recordedAt]
+      properties:
+        id: { type: string }
+        slot: { enum: [breakfast, lunch, dinner, snack] }
+        name: { type: string }
+        foodId: { type: string }
+        plannedItemId: { type: string }
+        nutrients: { $ref: "#/components/schemas/Nutrients" }
+        recordedAt: { type: string, format: date-time }
+
