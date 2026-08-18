@@ -3,9 +3,19 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import 'models.dart';
 import 'nutrition_cubit.dart';
+import 'settings_page.dart';
 
 class HomeShell extends StatefulWidget {
-  const HomeShell({super.key});
+  const HomeShell({
+    super.key,
+    required this.cloudEnabled,
+    this.accountEmail,
+    this.onSignOut,
+  });
+
+  final bool cloudEnabled;
+  final String? accountEmail;
+  final Future<void> Function()? onSignOut;
 
   @override
   State<HomeShell> createState() => _HomeShellState();
@@ -14,7 +24,7 @@ class HomeShell extends StatefulWidget {
 class _HomeShellState extends State<HomeShell> {
   int index = 0;
 
-  static const titles = ['今天', '家中食材', '晚间复盘', '饮食助手'];
+  static const titles = ['今天', '家中食材', '晚间复盘', '饮食助手', '设置'];
 
   @override
   Widget build(BuildContext context) => BlocBuilder<NutritionCubit, NutritionState>(
@@ -31,7 +41,17 @@ class _HomeShellState extends State<HomeShell> {
               Expanded(
                 child: IndexedStack(
                   index: index,
-                  children: const [TodayPage(), PantryPage(), ReviewPage(), ChatPage()],
+                  children: [
+                    const TodayPage(),
+                    const PantryPage(),
+                    const ReviewPage(),
+                    const ChatPage(),
+                    SettingsPage(
+                      cloudEnabled: widget.cloudEnabled,
+                      accountEmail: widget.accountEmail,
+                      onSignOut: widget.onSignOut,
+                    ),
+                  ],
                 ),
               ),
             ],
@@ -44,6 +64,7 @@ class _HomeShellState extends State<HomeShell> {
               NavigationDestination(icon: Icon(Icons.kitchen_outlined), selectedIcon: Icon(Icons.kitchen), label: '食材'),
               NavigationDestination(icon: Icon(Icons.fact_check_outlined), selectedIcon: Icon(Icons.fact_check), label: '复盘'),
               NavigationDestination(icon: Icon(Icons.auto_awesome_outlined), selectedIcon: Icon(Icons.auto_awesome), label: '助手'),
+              NavigationDestination(icon: Icon(Icons.settings_outlined), selectedIcon: Icon(Icons.settings), label: '设置'),
             ],
           ),
         ),

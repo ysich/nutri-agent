@@ -2,22 +2,28 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:uuid/uuid.dart';
 
 import 'agent_api.dart';
+import 'cloud_store.dart';
 import 'local_store.dart';
 import 'models.dart';
 
 class NutritionState {
   const NutritionState({
+    required this.profile,
     required this.pantry,
     required this.actual,
     required this.chat,
     required this.memory,
+    required this.dataUpdatedAt,
     this.memoryProposals = const [],
     this.plan,
     this.review,
     this.busy = false,
+    this.syncing = false,
+    this.lastSyncedAt,
     this.error,
   });
 
+  final UserProfile profile;
   final List<PantryItem> pantry;
   final DailyPlan? plan;
   final List<ActualIntake> actual;
@@ -25,10 +31,14 @@ class NutritionState {
   final List<ChatMessage> chat;
   final UserMemory memory;
   final List<MemoryProposal> memoryProposals;
+  final DateTime dataUpdatedAt;
   final bool busy;
+  final bool syncing;
+  final DateTime? lastSyncedAt;
   final String? error;
 
   NutritionState copyWith({
+    UserProfile? profile,
     List<PantryItem>? pantry,
     DailyPlan? plan,
     List<ActualIntake>? actual,
@@ -36,11 +46,15 @@ class NutritionState {
     List<ChatMessage>? chat,
     UserMemory? memory,
     List<MemoryProposal>? memoryProposals,
+    DateTime? dataUpdatedAt,
     bool? busy,
+    bool? syncing,
+    DateTime? lastSyncedAt,
     String? error,
     bool clearError = false,
   }) =>
       NutritionState(
+        profile: profile ?? this.profile,
         pantry: pantry ?? this.pantry,
         plan: plan ?? this.plan,
         actual: actual ?? this.actual,
@@ -48,29 +62,38 @@ class NutritionState {
         chat: chat ?? this.chat,
         memory: memory ?? this.memory,
         memoryProposals: memoryProposals ?? this.memoryProposals,
+        dataUpdatedAt: dataUpdatedAt ?? this.dataUpdatedAt,
         busy: busy ?? this.busy,
+        syncing: syncing ?? this.syncing,
+        lastSyncedAt: lastSyncedAt ?? this.lastSyncedAt,
         error: clearError ? null : error ?? this.error,
       );
 }
 
 class NutritionCubit extends Cubit<NutritionState> {
-  NutritionCubit({required AgentApi api, required LocalStore store, required StoredData initial})
-      : _api = api,
+  NutritionCubit({
+    required AgentApi api,
+    required LocalStore store,
+    required StoredData initial,
+    CloudStore? cloud,
+  })  : _api = api,
         _store = store,
-        super(NutritionState(
-          pantry: initial.pantry,
-          plan: initial.plan,
-          actual: initial.actual,
-          chat: initial.chat,
-          memory: initial.memory,
-        ));
+        _cloud = cloud,
+        super(_stateFrom(initial));
 
   final AgentApi _api;
   final LocalStore _store;
+  final CloudStore? _cloud;
   static const _uuid = Uuid();
 
-  Future<void> seedDefaultsIfEmpty() async {
-    if (state.pantry.isNotEmpty) return;
+  bool get cloudEnabled => _cloud != null;
+
+  Future<void> initialize() async {
+    if (_cloud != null) await syncNow();
+    if (state.pantry.isEmpty) await _seedDefaults();
+  }
+
+  Future<void> _seedDefaults() async {
     const seed = [
       PantryItem(
         id: 'eggs',
@@ -96,7 +119,7 @@ class NutritionCubit extends Cubit<NutritionState> {
       ),
     ];
     emit(state.copyWith(pantry: seed));
-    await _store.savePantry(seed);
+    await _persist();
   }
 
   Future<void> addPantryItem({required String name, required double grams, required double kcalPer100g}) async {
@@ -112,13 +135,18 @@ class NutritionCubit extends Cubit<NutritionState> {
       ),
     ];
     emit(state.copyWith(pantry: next, clearError: true));
-    await _store.savePantry(next);
+    await _persist();
+  }
+
+  Future<void> updateProfile(UserProfile profile) async {
+    emit(state.copyWith(profile: profile, clearError: true));
+    await _persist();
   }
 
   Future<void> generatePlan() async => _guard(() async {
-        final plan = await _api.createPlan(state.pantry);
+        final plan = await _api.createPlan(state.pantry, state.profile, state.memory);
         emit(state.copyWith(plan: plan, clearError: true));
-        await _store.savePlan(plan);
+        await _persist();
       });
 
   Future<void> recordPlanned(MealSlot slot, PlannedFood food) async {
@@ -136,7 +164,7 @@ class NutritionCubit extends Cubit<NutritionState> {
       ),
     ];
     emit(state.copyWith(actual: next, clearError: true));
-    await _store.saveActual(next);
+    await _persist();
   }
 
   Future<void> recordExtra({required String name, required double kcal}) async {
@@ -151,7 +179,7 @@ class NutritionCubit extends Cubit<NutritionState> {
       ),
     ];
     emit(state.copyWith(actual: next, clearError: true));
-    await _store.saveActual(next);
+    await _persist();
   }
 
   Future<void> generateReview() async {
@@ -170,7 +198,7 @@ class NutritionCubit extends Cubit<NutritionState> {
     final userMessage = ChatMessage(role: 'user', content: message);
     final pending = [...state.chat, userMessage];
     emit(state.copyWith(chat: pending, busy: true, clearError: true));
-    await _store.saveChat(pending);
+    await _persist();
     try {
       final answer = await _api.chat(
         message: message,
@@ -179,6 +207,7 @@ class NutritionCubit extends Cubit<NutritionState> {
         plan: state.plan,
         actual: state.actual,
         memory: state.memory,
+        profile: state.profile,
       );
       final completed = [...pending, ChatMessage(role: 'assistant', content: answer.message)];
       emit(state.copyWith(
@@ -187,7 +216,7 @@ class NutritionCubit extends Cubit<NutritionState> {
         busy: false,
         clearError: true,
       ));
-      await _store.saveChat(completed);
+      await _persist();
     } catch (error) {
       emit(state.copyWith(busy: false, error: error.toString()));
     }
@@ -212,11 +241,30 @@ class NutritionCubit extends Cubit<NutritionState> {
     }
     final memory = UserMemory(preferences: preferences, avoidances: avoidances, notes: notes);
     emit(state.copyWith(memory: memory, memoryProposals: _withoutProposal(proposal), clearError: true));
-    await _store.saveMemory(memory);
+    await _persist();
   }
 
   void rejectMemory(MemoryProposal proposal) {
     emit(state.copyWith(memoryProposals: _withoutProposal(proposal), clearError: true));
+  }
+
+  Future<void> syncNow() async {
+    final cloud = _cloud;
+    if (cloud == null || state.syncing) return;
+    emit(state.copyWith(syncing: true, clearError: true));
+    try {
+      final local = _snapshot();
+      final remote = await cloud.load();
+      if (remote != null && (!local.hasUserData || remote.updatedAt.isAfter(local.updatedAt))) {
+        emit(_stateFrom(remote, syncing: true));
+        await _store.save(remote);
+      } else if (local.hasUserData) {
+        await cloud.save(local);
+      }
+      emit(state.copyWith(syncing: false, lastSyncedAt: DateTime.now(), clearError: true));
+    } catch (error) {
+      emit(state.copyWith(syncing: false, error: '云同步失败，本机数据已保留：$error'));
+    }
   }
 
   List<MemoryProposal> _withoutProposal(MemoryProposal proposal) => state.memoryProposals
@@ -227,6 +275,31 @@ class NutritionCubit extends Cubit<NutritionState> {
     if (!target.any((item) => item.toLowerCase() == value.toLowerCase())) target.add(value);
   }
 
+  Future<void> _persist() async {
+    final data = _snapshot(updatedAt: DateTime.now().toUtc());
+    emit(state.copyWith(dataUpdatedAt: data.updatedAt));
+    await _store.save(data);
+    final cloud = _cloud;
+    if (cloud == null) return;
+    emit(state.copyWith(syncing: true));
+    try {
+      await cloud.save(data);
+      emit(state.copyWith(syncing: false, lastSyncedAt: DateTime.now(), clearError: true));
+    } catch (error) {
+      emit(state.copyWith(syncing: false, error: '已保存到本机，云同步稍后重试：$error'));
+    }
+  }
+
+  StoredData _snapshot({DateTime? updatedAt}) => StoredData(
+        profile: state.profile,
+        pantry: state.pantry,
+        plan: state.plan,
+        actual: state.actual,
+        chat: state.chat,
+        memory: state.memory,
+        updatedAt: updatedAt ?? state.dataUpdatedAt,
+      );
+
   Future<void> _guard(Future<void> Function() action) async {
     emit(state.copyWith(busy: true, clearError: true));
     try {
@@ -236,4 +309,15 @@ class NutritionCubit extends Cubit<NutritionState> {
       emit(state.copyWith(busy: false, error: error.toString()));
     }
   }
+
+  static NutritionState _stateFrom(StoredData data, {bool syncing = false}) => NutritionState(
+        profile: data.profile,
+        pantry: data.pantry,
+        plan: data.plan,
+        actual: data.actual,
+        chat: data.chat,
+        memory: data.memory,
+        dataUpdatedAt: data.updatedAt,
+        syncing: syncing,
+      );
 }

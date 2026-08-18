@@ -3,8 +3,9 @@ import assert from "node:assert/strict";
 import { createFallbackPlan, materializeAgentPlan } from "../src/domain/planner.js";
 import { createReview } from "../src/domain/reviewer.js";
 import type { ActualIntake, PlanRequest } from "../src/domain/types.js";
-import { AgentService } from "../src/service.js";
+import { AgentService, RequestError } from "../src/service.js";
 import { createHttpServer } from "../src/http-server.js";
+import type { RequestAuthorizer } from "../src/auth.js";
 
 const request: PlanRequest = {
   date: "2026-08-17",
@@ -104,7 +105,14 @@ test("service works without a model through deterministic fallback", async () =>
 test("HTTP health and plan endpoints complete the fallback vertical slice", async () => {
   const previous = process.env.AGENT_DISABLED;
   process.env.AGENT_DISABLED = "true";
-  const server = createHttpServer();
+  const authorizer: RequestAuthorizer = {
+    status: { configured: true, required: true },
+    authorize: async (incoming) => {
+      assert.equal(incoming.headers.authorization, "Bearer test-token");
+      return { userId: "test-user", mode: "supabase" };
+    },
+  };
+  const server = createHttpServer(new AgentService(), authorizer);
   try {
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     const address = server.address();
@@ -114,7 +122,7 @@ test("HTTP health and plan endpoints complete the fallback vertical slice", asyn
     assert.equal(health.ok, true);
     const response = await fetch(`${baseUrl}/v1/plan`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { authorization: "Bearer test-token", "content-type": "application/json" },
       body: JSON.stringify(request),
     });
     assert.equal(response.status, 200);
@@ -125,5 +133,26 @@ test("HTTP health and plan endpoints complete the fallback vertical slice", asyn
     await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
     if (previous === undefined) delete process.env.AGENT_DISABLED;
     else process.env.AGENT_DISABLED = previous;
+  }
+});
+
+test("HTTP agent routes reject missing sessions when cloud auth is enabled", async () => {
+  const authorizer: RequestAuthorizer = {
+    status: { configured: true, required: true },
+    authorize: async () => { throw new RequestError(401, "A valid Bearer token is required"); },
+  };
+  const server = createHttpServer(new AgentService(), authorizer);
+  try {
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const address = server.address();
+    assert.ok(address && typeof address === "object");
+    const response = await fetch(`http://127.0.0.1:${address.port}/v1/plan`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(request),
+    });
+    assert.equal(response.status, 401);
+  } finally {
+    await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
   }
 });

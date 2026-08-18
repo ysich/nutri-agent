@@ -2,7 +2,7 @@ openapi: 3.1.0
 info:
   title: Nutri Agent API
   version: 0.1.0
-  description: Stateless agent API. The mobile client remains the source of truth.
+  description: Authenticated stateless agent API. User data is cached locally and synchronized through Supabase RLS.
 servers:
   - url: http://localhost:8787
 paths:
@@ -13,6 +13,7 @@ paths:
           description: Service status
   /v1/plan:
     post:
+      security: [{ bearerAuth: [] }]
       summary: Draft a pantry-aware daily plan
       requestBody:
         required: true
@@ -25,6 +26,7 @@ paths:
           description: Agent or deterministic plan
   /v1/review:
     post:
+      security: [{ bearerAuth: [] }]
       summary: Compare a plan with actual intake
       requestBody:
         required: true
@@ -43,17 +45,24 @@ paths:
           description: Deterministic metrics plus optional agent narrative
   /v1/chat:
     post:
+      security: [{ bearerAuth: [] }]
       summary: Analyze explicitly supplied nutrition context
       responses:
         "200":
           description: Assistant text and uncommitted memory proposals
   /v1/label/parse:
     post:
+      security: [{ bearerAuth: [] }]
       summary: Parse a nutrition label image
       responses:
         "200":
           description: Normalized and validated label values
 components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: Supabase access token
   schemas:
     Nutrients:
       type: object
@@ -135,4 +144,3 @@ components:
         plannedItemId: { type: string }
         nutrients: { $ref: "#/components/schemas/Nutrients" }
         recordedAt: { type: string, format: date-time }
-

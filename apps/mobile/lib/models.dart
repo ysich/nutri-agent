@@ -45,6 +45,56 @@ class Nutrients {
       };
 }
 
+enum NutritionGoal { lose, maintain, gain }
+
+extension NutritionGoalLabel on NutritionGoal {
+  String get label => switch (this) {
+        NutritionGoal.lose => '减脂',
+        NutritionGoal.maintain => '保持',
+        NutritionGoal.gain => '增重',
+      };
+}
+
+class UserProfile {
+  const UserProfile({
+    required this.targetKcal,
+    required this.goal,
+    required this.allergies,
+    required this.dislikes,
+    this.diet,
+  });
+
+  const UserProfile.defaults()
+      : this(
+          targetKcal: 1800,
+          goal: NutritionGoal.maintain,
+          allergies: const [],
+          dislikes: const [],
+        );
+
+  final double targetKcal;
+  final NutritionGoal goal;
+  final List<String> allergies;
+  final List<String> dislikes;
+  final String? diet;
+
+  factory UserProfile.fromJson(Json json) => UserProfile(
+        targetKcal: _number(json['targetKcal']),
+        goal: NutritionGoal.values.where((value) => value.name == json['goal']).firstOrNull ?? NutritionGoal.maintain,
+        allergies: (json['allergies'] as List? ?? const []).cast<String>(),
+        dislikes: (json['dislikes'] as List? ?? const []).cast<String>(),
+        diet: json['diet'] as String?,
+      );
+
+  Json toJson() => {
+        'targetKcal': targetKcal,
+        'goal': goal.name,
+        'allergies': allergies,
+        'dislikes': dislikes,
+        if (diet != null && diet!.isNotEmpty) 'diet': diet,
+      };
+}
+
 class PantryItem {
   const PantryItem({
     required this.id,

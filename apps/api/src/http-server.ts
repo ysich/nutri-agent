@@ -1,17 +1,26 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { SupabaseRequestAuthorizer, type RequestAuthorizer } from "./auth.js";
 import { AgentService, RequestError } from "./service.js";
 import type { ChatRequest, LabelRequest, PlanRequest, ReviewRequest } from "./domain/types.js";
 
 const MAX_BODY_BYTES = 10 * 1024 * 1024;
 
-export function createHttpServer(service = new AgentService()) {
+export function createHttpServer(
+  service = new AgentService(),
+  authorizer: RequestAuthorizer = new SupabaseRequestAuthorizer(),
+) {
   return createServer(async (request, response) => {
     setCors(response);
     if (request.method === "OPTIONS") return send(response, 204, undefined);
     try {
       const path = new URL(request.url ?? "/", "http://localhost").pathname;
-      if (request.method === "GET" && path === "/health") return send(response, 200, service.health());
+      if (request.method === "GET" && path === "/health") {
+        return send(response, 200, { ...service.health(), auth: authorizer.status });
+      }
       if (request.method !== "POST") throw new RequestError(404, "Route not found");
+      const routes = new Set(["/v1/plan", "/v1/review", "/v1/chat", "/v1/label/parse"]);
+      if (!routes.has(path)) throw new RequestError(404, "Route not found");
+      await authorizer.authorize(request);
       const body = await readJson(request);
       if (path === "/v1/plan") return send(response, 200, await service.plan(body as PlanRequest));
       if (path === "/v1/review") return send(response, 200, await service.review(body as ReviewRequest));
@@ -56,5 +65,5 @@ function send(response: ServerResponse, status: number, body: unknown): void {
 function setCors(response: ServerResponse): void {
   response.setHeader("access-control-allow-origin", "*");
   response.setHeader("access-control-allow-methods", "GET,POST,OPTIONS");
-  response.setHeader("access-control-allow-headers", "content-type");
+  response.setHeader("access-control-allow-headers", "authorization,content-type");
 }

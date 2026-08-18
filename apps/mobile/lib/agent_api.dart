@@ -6,26 +6,18 @@ import 'package:intl/intl.dart';
 import 'models.dart';
 
 class AgentApi {
-  AgentApi({required this.baseUrl, http.Client? client}) : _client = client ?? http.Client();
+  AgentApi({required this.baseUrl, this.accessToken, http.Client? client}) : _client = client ?? http.Client();
 
   final String baseUrl;
+  final String? Function()? accessToken;
   final http.Client _client;
 
-  Future<DailyPlan> createPlan(List<PantryItem> pantry) async {
+  Future<DailyPlan> createPlan(List<PantryItem> pantry, UserProfile profile, UserMemory memory) async {
     final body = {
       'date': DateFormat('yyyy-MM-dd').format(DateTime.now()),
-      'profile': {
-        'targetKcal': 1800,
-        'goal': 'maintain',
-        'allergies': <String>[],
-        'dislikes': <String>[],
-      },
+      'profile': profile.toJson(),
       'pantry': pantry.map((item) => item.toJson()).toList(),
-      'memory': {
-        'preferences': <String>[],
-        'avoidances': <String>[],
-        'notes': <String>[],
-      },
+      'memory': memory.toJson(),
     };
     final json = await _post('/v1/plan', body);
     return DailyPlan.fromJson((json['plan'] as Map).cast<String, dynamic>());
@@ -46,17 +38,13 @@ class AgentApi {
     required DailyPlan? plan,
     required List<ActualIntake> actual,
     required UserMemory memory,
+    required UserProfile profile,
   }) async {
     final json = await _post('/v1/chat', {
       'message': message,
       'history': history.map((item) => item.toJson()).toList(),
       'context': {
-        'profile': {
-          'targetKcal': 1800,
-          'goal': 'maintain',
-          'allergies': <String>[],
-          'dislikes': <String>[],
-        },
+        'profile': profile.toJson(),
         'pantry': pantry.map((item) => item.toJson()).toList(),
         if (plan != null) 'plan': plan.toJson(),
         'actual': actual.map((item) => item.toJson()).toList(),
@@ -72,9 +60,13 @@ class AgentApi {
   }
 
   Future<Json> _post(String path, Object body) async {
+    final token = accessToken?.call();
     final response = await _client.post(
       Uri.parse('$baseUrl$path'),
-      headers: {'content-type': 'application/json'},
+      headers: {
+        'content-type': 'application/json',
+        if (token != null && token.isNotEmpty) 'authorization': 'Bearer $token',
+      },
       body: jsonEncode(body),
     );
     final decoded = jsonDecode(response.body) as Map<String, dynamic>;

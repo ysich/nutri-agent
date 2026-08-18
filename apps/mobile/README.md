@@ -14,13 +14,16 @@ npm run dev
 
 ```powershell
 flutter pub get
-flutter run -d chrome --dart-define=AGENT_API_URL=http://localhost:8787
+flutter run -d chrome --dart-define=AGENT_API_URL=http://localhost:8787 --dart-define=SUPABASE_URL=https://你的项目.supabase.co --dart-define=SUPABASE_PUBLISHABLE_KEY=你的PublishableKey
 ```
+
+不传 Supabase 参数时会进入本地访客模式，数据只保存在当前浏览器或设备。传入参数后，
+应用要求邮箱登录，并把 Hive 本地缓存与账号对应的 Supabase 云端快照同步。
 
 ## 构建 Web 版本
 
 ```powershell
-flutter build web --dart-define=AGENT_API_URL=https://你的API域名
+flutter build web --dart-define=AGENT_API_URL=https://你的API域名 --dart-define=SUPABASE_URL=https://你的项目.supabase.co --dart-define=SUPABASE_PUBLISHABLE_KEY=你的PublishableKey
 ```
 
 构建产物位于 `build/web`。
