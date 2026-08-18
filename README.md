@@ -8,27 +8,30 @@
 - 根据家中现有食材生成每日饮食计划草案。
 - 使用确定性算法计算营养数据，并核对计划与实际摄入。
 - 晚间复盘计划内已完成、替换和额外摄入的食物。
-- 支持 Agent 对话，并以“建议”的形式更新长期记忆，绝不自动写入。
+- 支持 Agent 对话和经用户确认的长期记忆。
 - 通过支持视觉能力的模型解析营养成分表图片。
-- 支持 Supabase 邮箱登录，所有云端数据通过 RLS 与用户账号绑定。
-- 提供本地优先的 Hive 缓存和跨设备云同步，断网时仍可保存。
-- 提供用户设置页，可维护目标热量、目标、过敏和忌口。
-- 提供支持 Web 的 Flutter 客户端，并为 Android、iOS 预留平台能力。
-- 提供基于 `@earendil-works/pi-agent-core` 和 `pi-ai` 的 Node.js API。
+- 使用本机 SQLite 提供邮箱密码注册、登录和 30 天会话。
+- 每个账号拥有独立的 SQLite 数据快照。
+- Hive 作为设备离线缓存，连接 API 后自动同步。
+- 用户设置页可维护目标热量、饮食目标、过敏和忌口。
+- Flutter 客户端当前支持 Web，并为 Android、iOS 预留平台能力。
 
-未配置 Supabase 时，应用以本地访客模式运行；配置后，Hive 作为离线缓存，Supabase
-保存用户云端快照。Agent API 不保存业务数据，只验证登录令牌并处理本次请求。
+## 数据存储方式
+
+Node.js API 启动时会自动创建 SQLite 数据库，默认位置为仓库根目录下的
+`data/nutri-agent.sqlite`。数据库保存用户、密码哈希、登录会话和用户数据快照；原始
+密码不会入库。客户端仍会在当前设备保留按用户 ID 隔离的 Hive 缓存。
 
 ## 仓库结构
 
 ```text
-apps/api       Node.js + TypeScript Agent API
+apps/api       Node.js + TypeScript API、Agent、本地账号和 SQLite
 apps/mobile    Flutter 客户端（当前支持 Web）
 contracts      HTTP 接口契约与示例请求
-supabase       数据库迁移与初始化说明
+docs           部署文档
 ```
 
-## 运行 API
+## 本地运行 API
 
 环境要求：Node.js 22.19 或更高版本。
 
@@ -38,23 +41,11 @@ npm install
 npm run dev
 ```
 
-如果暂时没有 API Key，请设置 `AGENT_DISABLED=true`。饮食规划和晚间复盘仍可通过
-确定性降级逻辑正常工作，自动化测试使用的也是这套逻辑。
+如果暂时没有 AI API Key，请设置 `AGENT_DISABLED=true`。饮食规划和晚间复盘仍可通过
+确定性降级逻辑运行。
 
-## 配置免费账号与云同步
-
-Supabase 免费套餐通常足够开发和小规模试用。创建项目后，在 SQL Editor 中执行
-`supabase/migrations/202608180001_user_snapshots.sql`，再把项目地址和 Publishable Key
-写入 `.env`：
-
-```env
-SUPABASE_URL=https://你的项目.supabase.co
-SUPABASE_PUBLISHABLE_KEY=你的PublishableKey
-AUTH_REQUIRED=true
-```
-
-Publishable Key 可以出现在客户端，数据安全依赖迁移中配置的 RLS；`service_role` Key
-绝不能放入客户端。更详细的步骤见 `supabase/README.md`。
+首次打开客户端时选择“创建本地账号”。如 `.env` 配置了 `REGISTRATION_CODE`，注册时
+还需要输入相同的邀请码。创建所需账号后可设置 `ALLOW_REGISTRATION=false` 并重启 API。
 
 健康检查：
 
@@ -62,49 +53,45 @@ Publishable Key 可以出现在客户端，数据安全依赖迁移中配置的 
 Invoke-RestMethod http://localhost:8787/health
 ```
 
-## 运行 Flutter 应用
+## 运行 Flutter Web
 
 环境要求：Flutter 3.32+ 和 Dart 3.8+。
 
 ```powershell
 cd apps/mobile
 flutter pub get
-flutter run --dart-define=AGENT_API_URL=http://10.0.2.2:8787
-```
-
-Android 模拟器使用 `10.0.2.2` 访问宿主机。iOS 模拟器请使用
-`http://127.0.0.1:8787`；真机请使用宿主机的局域网地址。
-
-运行 Web 版本：
-
-```powershell
-cd apps/mobile
-flutter run -d chrome --dart-define=AGENT_API_URL=http://localhost:8787 --dart-define=SUPABASE_URL=https://你的项目.supabase.co --dart-define=SUPABASE_PUBLISHABLE_KEY=你的PublishableKey
+flutter run -d chrome --dart-define=AGENT_API_URL=http://localhost:8787
 ```
 
 构建 Web 版本：
 
 ```powershell
-flutter build web --dart-define=AGENT_API_URL=https://你的API域名 --dart-define=SUPABASE_URL=https://你的项目.supabase.co --dart-define=SUPABASE_PUBLISHABLE_KEY=你的PublishableKey
+flutter build web --release --dart-define=AGENT_API_URL=https://你的域名/api
 ```
 
-省略两个 Supabase 参数时，应用会自动进入仅限当前设备的访客模式。
+Android 模拟器使用 `http://10.0.2.2:8787` 访问宿主机；真机使用运行 API 的电脑局域网
+地址。不同设备登录同一个账号后会与同一台 SQLite 服务器同步。
+
+## 部署
+
+Ubuntu、systemd、Nginx、HTTPS、数据库备份和升级步骤见
+[云服务器部署指南](docs/deployment.md)。
 
 ## 费用说明
 
-- Flutter、Node.js 和本项目代码免费。
-- Supabase 提供有用量限制的免费套餐，超额或升级后收费。
-- OpenAI 等商业模型通常按调用量收费，不包含在 Supabase 免费套餐中。
-- 将 API 部署到公网可能产生服务器或托管费用，本地运行不产生托管费。
+- Flutter、Node.js、SQLite 和项目代码免费。
+- 数据库运行在自己的电脑或云服务器上，没有额外数据库订阅费。
+- 云服务器、域名和备份存储可能产生费用。
+- OpenAI 等商业模型通常按调用量收费；设置 `AGENT_DISABLED=true` 可完全关闭模型调用。
 
 ## 安全边界
 
-- 不使用 Pi coding-agent 包，只安装最精简的 Agent 与模型 SDK。
+- 密码使用随机盐的 `scrypt` 哈希，登录令牌只以 SHA-256 哈希形式存入 SQLite。
+- AI 接口和数据同步接口都要求有效登录令牌。
+- 公网部署应配置注册邀请码，创建账号后关闭注册，并只通过 HTTPS 提供服务。
+- AI 密钥只存在服务端 `.env`，不会下发到 Flutter 客户端。
 - Agent 不具备 Shell、文件系统、浏览器、网络或数据库工具权限。
-- Agent 每次生成草案后，应用代码都会重新计算营养总量。
-- 数据写入和记忆变更只会作为建议返回，必须由用户明确确认。
-- 云端表启用 RLS，每个登录用户只能访问 `user_id = auth.uid()` 的记录。
-- AI 接口在 Supabase 启用后要求有效 Bearer Token，防止匿名消耗模型额度。
+- 热量和营养总量由应用代码重新计算，不信任模型生成的数值。
 - 本项目不是医疗器械，不应提供诊断或治疗建议。
 
 ## 许可证说明

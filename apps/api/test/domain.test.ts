@@ -3,9 +3,9 @@ import assert from "node:assert/strict";
 import { createFallbackPlan, materializeAgentPlan } from "../src/domain/planner.js";
 import { createReview } from "../src/domain/reviewer.js";
 import type { ActualIntake, PlanRequest } from "../src/domain/types.js";
-import { AgentService, RequestError } from "../src/service.js";
+import { AgentService } from "../src/service.js";
 import { createHttpServer } from "../src/http-server.js";
-import type { RequestAuthorizer } from "../src/auth.js";
+import { LocalAccountBackend } from "../src/auth.js";
 
 const request: PlanRequest = {
   date: "2026-08-17",
@@ -105,14 +105,8 @@ test("service works without a model through deterministic fallback", async () =>
 test("HTTP health and plan endpoints complete the fallback vertical slice", async () => {
   const previous = process.env.AGENT_DISABLED;
   process.env.AGENT_DISABLED = "true";
-  const authorizer: RequestAuthorizer = {
-    status: { configured: true, required: true },
-    authorize: async (incoming) => {
-      assert.equal(incoming.headers.authorization, "Bearer test-token");
-      return { userId: "test-user", mode: "supabase" };
-    },
-  };
-  const server = createHttpServer(new AgentService(), authorizer);
+  const accounts = new LocalAccountBackend(":memory:");
+  const server = createHttpServer(new AgentService(), accounts);
   try {
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     const address = server.address();
@@ -120,9 +114,16 @@ test("HTTP health and plan endpoints complete the fallback vertical slice", asyn
     const baseUrl = `http://127.0.0.1:${address.port}`;
     const health = await fetch(`${baseUrl}/health`).then((response) => response.json()) as { ok: boolean };
     assert.equal(health.ok, true);
+    const registration = await fetch(`${baseUrl}/v1/auth/register`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ email: "test@example.com", password: "test-password" }),
+    });
+    assert.equal(registration.status, 201);
+    const { token } = await registration.json() as { token: string };
     const response = await fetch(`${baseUrl}/v1/plan`, {
       method: "POST",
-      headers: { authorization: "Bearer test-token", "content-type": "application/json" },
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
       body: JSON.stringify(request),
     });
     assert.equal(response.status, 200);
@@ -131,28 +132,96 @@ test("HTTP health and plan endpoints complete the fallback vertical slice", asyn
     assert.equal(payload.plan.meals.length, 4);
   } finally {
     await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+    accounts.close();
     if (previous === undefined) delete process.env.AGENT_DISABLED;
     else process.env.AGENT_DISABLED = previous;
   }
 });
 
-test("HTTP agent routes reject missing sessions when cloud auth is enabled", async () => {
-  const authorizer: RequestAuthorizer = {
-    status: { configured: true, required: true },
-    authorize: async () => { throw new RequestError(401, "A valid Bearer token is required"); },
-  };
-  const server = createHttpServer(new AgentService(), authorizer);
+test("local accounts isolate snapshots and revoke sessions on logout", async () => {
+  const accounts = new LocalAccountBackend(":memory:");
+  const server = createHttpServer(new AgentService(), accounts);
   try {
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     const address = server.address();
     assert.ok(address && typeof address === "object");
-    const response = await fetch(`http://127.0.0.1:${address.port}/v1/plan`, {
+    const baseUrl = `http://127.0.0.1:${address.port}`;
+    const unauthorized = await fetch(`${baseUrl}/v1/snapshot`);
+    assert.equal(unauthorized.status, 401);
+
+    const registration = await fetch(`${baseUrl}/v1/auth/register`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify(request),
+      body: JSON.stringify({ email: "owner@example.com", password: "local-password" }),
     });
-    assert.equal(response.status, 401);
+    assert.equal(registration.status, 201);
+    const { token } = await registration.json() as { token: string };
+    const headers = { authorization: `Bearer ${token}`, "content-type": "application/json" };
+
+    const saved = await fetch(`${baseUrl}/v1/snapshot`, {
+      method: "PUT",
+      headers,
+      body: JSON.stringify({ payload: { pantry: [{ id: "egg" }] }, updatedAt: "2026-08-18T12:00:00.000Z" }),
+    });
+    assert.equal(saved.status, 200);
+    const loaded = await fetch(`${baseUrl}/v1/snapshot`, { headers });
+    const loadedBody = await loaded.json() as { snapshot: { payload: { pantry: Array<{ id: string }> } } };
+    assert.equal(loadedBody.snapshot.payload.pantry[0]?.id, "egg");
+
+    const secondRegistration = await fetch(`${baseUrl}/v1/auth/register`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ email: "second@example.com", password: "second-password" }),
+    });
+    const secondSession = await secondRegistration.json() as { token: string };
+    const secondSnapshot = await fetch(`${baseUrl}/v1/snapshot`, {
+      headers: { authorization: `Bearer ${secondSession.token}` },
+    }).then((response) => response.json()) as { snapshot: unknown };
+    assert.equal(secondSnapshot.snapshot, null);
+
+    const logout = await fetch(`${baseUrl}/v1/auth/logout`, { method: "POST", headers });
+    assert.equal(logout.status, 200);
+    const revoked = await fetch(`${baseUrl}/v1/auth/me`, { headers });
+    assert.equal(revoked.status, 401);
   } finally {
     await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+    accounts.close();
+  }
+});
+
+test("local registration supports an invite code and can be disabled", async () => {
+  const previousCode = process.env.REGISTRATION_CODE;
+  const previousEnabled = process.env.ALLOW_REGISTRATION;
+  process.env.REGISTRATION_CODE = "private-invite";
+  process.env.ALLOW_REGISTRATION = "true";
+  const accounts = new LocalAccountBackend(":memory:");
+  try {
+    await assert.rejects(
+      accounts.register({ email: "invite@example.com", password: "invite-password", inviteCode: "wrong" }),
+      /注册邀请码错误/,
+    );
+    const session = await accounts.register({
+      email: "invite@example.com",
+      password: "invite-password",
+      inviteCode: "private-invite",
+    });
+    assert.ok(session.token.length >= 32);
+  } finally {
+    accounts.close();
+  }
+
+  process.env.ALLOW_REGISTRATION = "false";
+  const closedAccounts = new LocalAccountBackend(":memory:");
+  try {
+    await assert.rejects(
+      closedAccounts.register({ email: "closed@example.com", password: "closed-password" }),
+      /关闭新账号注册/,
+    );
+  } finally {
+    closedAccounts.close();
+    if (previousCode === undefined) delete process.env.REGISTRATION_CODE;
+    else process.env.REGISTRATION_CODE = previousCode;
+    if (previousEnabled === undefined) delete process.env.ALLOW_REGISTRATION;
+    else process.env.ALLOW_REGISTRATION = previousEnabled;
   }
 });

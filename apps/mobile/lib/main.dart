@@ -1,48 +1,41 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:hive_ce_flutter/hive_flutter.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'account_api.dart';
 import 'agent_api.dart';
-import 'cloud_store.dart';
 import 'home_shell.dart';
 import 'local_store.dart';
 import 'login_page.dart';
 import 'nutrition_cubit.dart';
+import 'remote_store.dart';
 
-const apiUrl = String.fromEnvironment('AGENT_API_URL', defaultValue: 'http://10.0.2.2:8787');
-const supabaseUrl = String.fromEnvironment('SUPABASE_URL');
-const supabasePublishableKey = String.fromEnvironment('SUPABASE_PUBLISHABLE_KEY');
-const supabaseAnonKey = String.fromEnvironment('SUPABASE_ANON_KEY');
+const configuredApiUrl = String.fromEnvironment('AGENT_API_URL');
+
+String get apiUrl => configuredApiUrl.isNotEmpty
+    ? configuredApiUrl
+    : kIsWeb
+        ? 'http://localhost:8787'
+        : 'http://10.0.2.2:8787';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Hive.initFlutter();
   final box = await Hive.openBox<String>('nutri-agent-local');
-
-  SupabaseClient? supabase;
-  String? configurationError;
-  final supabaseKey = supabasePublishableKey.isNotEmpty ? supabasePublishableKey : supabaseAnonKey;
-  if (supabaseUrl.isNotEmpty || supabaseKey.isNotEmpty) {
-    if (supabaseUrl.isEmpty || supabaseKey.isEmpty) {
-      configurationError = 'SUPABASE_URL 和 SUPABASE_PUBLISHABLE_KEY 必须同时配置。';
-    } else {
-      await Supabase.initialize(url: supabaseUrl, publishableKey: supabaseKey);
-      supabase = Supabase.instance.client;
-    }
-  }
-
-  runApp(NutriAgentApp(box: box, supabase: supabase, configurationError: configurationError));
+  final accounts = AccountApi(baseUrl: apiUrl);
+  final sessions = AuthSessionStore(box);
+  runApp(NutriAgentApp(box: box, accounts: accounts, sessions: sessions));
 }
 
 class NutriAgentApp extends StatelessWidget {
-  const NutriAgentApp({super.key, required this.box, this.supabase, this.configurationError});
+  const NutriAgentApp({super.key, required this.box, required this.accounts, required this.sessions});
 
   final Box<String> box;
-  final SupabaseClient? supabase;
-  final String? configurationError;
+  final AccountApi accounts;
+  final AuthSessionStore sessions;
 
   @override
   Widget build(BuildContext context) => MaterialApp(
@@ -53,61 +46,94 @@ class NutriAgentApp extends StatelessWidget {
           useMaterial3: true,
           inputDecorationTheme: const InputDecorationTheme(border: OutlineInputBorder()),
         ),
-        home: configurationError == null
-            ? SessionRoot(box: box, supabase: supabase)
-            : Scaffold(body: Center(child: Text(configurationError!))),
+        home: SessionRoot(box: box, accounts: accounts, sessions: sessions),
       );
 }
 
 class SessionRoot extends StatefulWidget {
-  const SessionRoot({super.key, required this.box, this.supabase});
+  const SessionRoot({super.key, required this.box, required this.accounts, required this.sessions});
 
   final Box<String> box;
-  final SupabaseClient? supabase;
+  final AccountApi accounts;
+  final AuthSessionStore sessions;
 
   @override
   State<SessionRoot> createState() => _SessionRootState();
 }
 
 class _SessionRootState extends State<SessionRoot> {
-  StreamSubscription<AuthState>? subscription;
-  Session? session;
+  AuthSession? session;
+  bool checking = false;
 
   @override
   void initState() {
     super.initState();
-    session = widget.supabase?.auth.currentSession;
-    subscription = widget.supabase?.auth.onAuthStateChange.listen((event) {
-      if (mounted) setState(() => session = event.session);
-    });
+    session = widget.sessions.load();
+    checking = session != null;
+    if (session != null) unawaited(_validate(session!));
   }
 
-  @override
-  void dispose() {
-    subscription?.cancel();
-    super.dispose();
+  Future<void> _validate(AuthSession current) async {
+    try {
+      final validated = await widget.accounts.validate(current);
+      await widget.sessions.save(validated);
+      if (mounted) setState(() => session = validated);
+    } catch (_) {
+      await widget.sessions.clear();
+      if (mounted) setState(() => session = null);
+    } finally {
+      if (mounted) setState(() => checking = false);
+    }
+  }
+
+  Future<void> _authenticated(AuthSession value) async {
+    await widget.sessions.save(value);
+    if (mounted) setState(() => session = value);
+  }
+
+  Future<void> _signOut() async {
+    final current = session;
+    if (current != null) {
+      try {
+        await widget.accounts.logout(current.token);
+      } catch (_) {
+        // Local session is cleared even if the API is temporarily unavailable.
+      }
+    }
+    await widget.sessions.clear();
+    if (mounted) setState(() => session = null);
   }
 
   @override
   Widget build(BuildContext context) {
-    final client = widget.supabase;
-    if (client != null && session == null) return LoginPage(client: client);
-    final user = session?.user;
+    if (checking) return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    final current = session;
+    if (current == null) {
+      return LoginPage(accounts: widget.accounts, onAuthenticated: _authenticated);
+    }
     return NutritionWorkspace(
-      key: ValueKey(user?.id ?? 'guest'),
+      key: ValueKey(current.userId),
       box: widget.box,
-      supabase: client,
-      session: session,
+      accounts: widget.accounts,
+      session: current,
+      onSignOut: _signOut,
     );
   }
 }
 
 class NutritionWorkspace extends StatefulWidget {
-  const NutritionWorkspace({super.key, required this.box, this.supabase, this.session});
+  const NutritionWorkspace({
+    super.key,
+    required this.box,
+    required this.accounts,
+    required this.session,
+    required this.onSignOut,
+  });
 
   final Box<String> box;
-  final SupabaseClient? supabase;
-  final Session? session;
+  final AccountApi accounts;
+  final AuthSession session;
+  final Future<void> Function() onSignOut;
 
   @override
   State<NutritionWorkspace> createState() => _NutritionWorkspaceState();
@@ -119,19 +145,12 @@ class _NutritionWorkspaceState extends State<NutritionWorkspace> {
   @override
   void initState() {
     super.initState();
-    final user = widget.session?.user;
-    final ownerId = user?.id ?? 'guest';
-    final local = LocalStore(widget.box, ownerId: ownerId);
-    final cloud = user == null || widget.supabase == null
-        ? null
-        : CloudStore(client: widget.supabase!, userId: user.id);
+    final local = LocalStore(widget.box, ownerId: widget.session.userId);
+    final remote = RemoteStore(accounts: widget.accounts, accessToken: () => widget.session.token);
     cubit = NutritionCubit(
-      api: AgentApi(
-        baseUrl: apiUrl,
-        accessToken: () => widget.supabase?.auth.currentSession?.accessToken,
-      ),
+      api: AgentApi(baseUrl: apiUrl, accessToken: () => widget.session.token),
       store: local,
-      cloud: cloud,
+      remote: remote,
       initial: local.load(),
     );
     unawaited(cubit.initialize());
@@ -147,9 +166,9 @@ class _NutritionWorkspaceState extends State<NutritionWorkspace> {
   Widget build(BuildContext context) => BlocProvider.value(
         value: cubit,
         child: HomeShell(
-          cloudEnabled: widget.session != null,
-          accountEmail: widget.session?.user.email,
-          onSignOut: widget.session == null ? null : widget.supabase!.auth.signOut,
+          serverSyncEnabled: true,
+          accountEmail: widget.session.email,
+          onSignOut: widget.onSignOut,
         ),
       );
 }

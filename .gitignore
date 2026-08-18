@@ -5,8 +5,9 @@ node_modules/
 .flutter-plugins-dependencies
 .packages
 build/
+dist/
 coverage/
 *.iml
 .idea/
 .vscode/
-
+data/

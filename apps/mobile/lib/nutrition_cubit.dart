@@ -2,9 +2,9 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:uuid/uuid.dart';
 
 import 'agent_api.dart';
-import 'cloud_store.dart';
 import 'local_store.dart';
 import 'models.dart';
+import 'remote_store.dart';
 
 class NutritionState {
   const NutritionState({
@@ -75,21 +75,21 @@ class NutritionCubit extends Cubit<NutritionState> {
     required AgentApi api,
     required LocalStore store,
     required StoredData initial,
-    CloudStore? cloud,
+    RemoteStore? remote,
   })  : _api = api,
         _store = store,
-        _cloud = cloud,
+        _remote = remote,
         super(_stateFrom(initial));
 
   final AgentApi _api;
   final LocalStore _store;
-  final CloudStore? _cloud;
+  final RemoteStore? _remote;
   static const _uuid = Uuid();
 
-  bool get cloudEnabled => _cloud != null;
+  bool get remoteEnabled => _remote != null;
 
   Future<void> initialize() async {
-    if (_cloud != null) await syncNow();
+    if (_remote != null) await syncNow();
     if (state.pantry.isEmpty) await _seedDefaults();
   }
 
@@ -249,21 +249,21 @@ class NutritionCubit extends Cubit<NutritionState> {
   }
 
   Future<void> syncNow() async {
-    final cloud = _cloud;
-    if (cloud == null || state.syncing) return;
+    final remote = _remote;
+    if (remote == null || state.syncing) return;
     emit(state.copyWith(syncing: true, clearError: true));
     try {
       final local = _snapshot();
-      final remote = await cloud.load();
-      if (remote != null && (!local.hasUserData || remote.updatedAt.isAfter(local.updatedAt))) {
-        emit(_stateFrom(remote, syncing: true));
-        await _store.save(remote);
+      final serverData = await remote.load();
+      if (serverData != null && (!local.hasUserData || serverData.updatedAt.isAfter(local.updatedAt))) {
+        emit(_stateFrom(serverData, syncing: true));
+        await _store.save(serverData);
       } else if (local.hasUserData) {
-        await cloud.save(local);
+        await remote.save(local);
       }
       emit(state.copyWith(syncing: false, lastSyncedAt: DateTime.now(), clearError: true));
     } catch (error) {
-      emit(state.copyWith(syncing: false, error: '云同步失败，本机数据已保留：$error'));
+      emit(state.copyWith(syncing: false, error: '服务器同步失败，本机数据已保留：$error'));
     }
   }
 
@@ -279,14 +279,14 @@ class NutritionCubit extends Cubit<NutritionState> {
     final data = _snapshot(updatedAt: DateTime.now().toUtc());
     emit(state.copyWith(dataUpdatedAt: data.updatedAt));
     await _store.save(data);
-    final cloud = _cloud;
-    if (cloud == null) return;
+    final remote = _remote;
+    if (remote == null) return;
     emit(state.copyWith(syncing: true));
     try {
-      await cloud.save(data);
+      await remote.save(data);
       emit(state.copyWith(syncing: false, lastSyncedAt: DateTime.now(), clearError: true));
     } catch (error) {
-      emit(state.copyWith(syncing: false, error: '已保存到本机，云同步稍后重试：$error'));
+      emit(state.copyWith(syncing: false, error: '已保存到设备，服务器同步稍后重试：$error'));
     }
   }
 

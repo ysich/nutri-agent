@@ -2,7 +2,7 @@ openapi: 3.1.0
 info:
   title: Nutri Agent API
   version: 0.1.0
-  description: Authenticated stateless agent API. User data is cached locally and synchronized through Supabase RLS.
+  description: Agent API with local SQLite accounts, opaque sessions, and per-user snapshots.
 servers:
   - url: http://localhost:8787
 paths:
@@ -11,6 +11,39 @@ paths:
       responses:
         "200":
           description: Service status
+  /v1/auth/register:
+    post:
+      summary: Create a local account and session
+      responses:
+        "201": { description: Account and session created }
+  /v1/auth/login:
+    post:
+      summary: Sign in to a local account
+      responses:
+        "200": { description: Opaque session token }
+  /v1/auth/me:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Validate the current session
+      responses:
+        "200": { description: Current user }
+  /v1/auth/logout:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Revoke the current session
+      responses:
+        "200": { description: Session revoked }
+  /v1/snapshot:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Load the current user's nutrition snapshot
+      responses:
+        "200": { description: User snapshot or null }
+    put:
+      security: [{ bearerAuth: [] }]
+      summary: Save the current user's nutrition snapshot
+      responses:
+        "200": { description: Snapshot saved }
   /v1/plan:
     post:
       security: [{ bearerAuth: [] }]
@@ -62,7 +95,7 @@ components:
     bearerAuth:
       type: http
       scheme: bearer
-      bearerFormat: Supabase access token
+      bearerFormat: Opaque local session token
   schemas:
     Nutrients:
       type: object

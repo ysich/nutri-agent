@@ -7,12 +7,12 @@ import 'nutrition_cubit.dart';
 class SettingsPage extends StatelessWidget {
   const SettingsPage({
     super.key,
-    required this.cloudEnabled,
+    required this.serverSyncEnabled,
     this.accountEmail,
     this.onSignOut,
   });
 
-  final bool cloudEnabled;
+  final bool serverSyncEnabled;
   final String? accountEmail;
   final Future<void> Function()? onSignOut;
 
@@ -27,15 +27,15 @@ class SettingsPage extends StatelessWidget {
                   ListTile(
                     leading: const Icon(Icons.account_circle_outlined),
                     title: Text(accountEmail ?? '本地访客模式'),
-                    subtitle: Text(cloudEnabled ? '数据已绑定到此账号' : '未配置 Supabase，仅保存在当前设备'),
+                    subtitle: Text(serverSyncEnabled ? '数据已绑定到本地服务器账号' : '仅保存在当前设备'),
                   ),
-                  if (cloudEnabled) ...[
+                  if (serverSyncEnabled) ...[
                     const Divider(height: 1),
                     ListTile(
                       leading: state.syncing
                           ? const SizedBox.square(dimension: 22, child: CircularProgressIndicator(strokeWidth: 2))
                           : const Icon(Icons.cloud_done_outlined),
-                      title: Text(state.syncing ? '正在同步' : '云同步'),
+                      title: Text(state.syncing ? '正在同步' : '本地服务器同步'),
                       subtitle: Text(state.lastSyncedAt == null ? '等待首次同步' : '上次同步：${_time(state.lastSyncedAt!)}'),
                       trailing: IconButton(
                         tooltip: '立即同步',

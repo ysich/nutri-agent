@@ -1,6 +1,8 @@
 # Nutri Agent Flutter 客户端
 
-Nutri Agent 的 Flutter 客户端，当前支持 Web，并为 Android 和 iOS 平台预留扩展空间。
+Nutri Agent 的 Flutter 客户端，当前支持 Web，并为 Android 和 iOS 预留扩展空间。
+客户端通过本地 Node.js API 注册和登录，业务数据在 Hive 离线缓存与服务器 SQLite
+之间同步。
 
 ## 运行 Web 版本
 
@@ -14,16 +16,13 @@ npm run dev
 
 ```powershell
 flutter pub get
-flutter run -d chrome --dart-define=AGENT_API_URL=http://localhost:8787 --dart-define=SUPABASE_URL=https://你的项目.supabase.co --dart-define=SUPABASE_PUBLISHABLE_KEY=你的PublishableKey
+flutter run -d chrome --dart-define=AGENT_API_URL=http://localhost:8787
 ```
-
-不传 Supabase 参数时会进入本地访客模式，数据只保存在当前浏览器或设备。传入参数后，
-应用要求邮箱登录，并把 Hive 本地缓存与账号对应的 Supabase 云端快照同步。
 
 ## 构建 Web 版本
 
 ```powershell
-flutter build web --dart-define=AGENT_API_URL=https://你的API域名 --dart-define=SUPABASE_URL=https://你的项目.supabase.co --dart-define=SUPABASE_PUBLISHABLE_KEY=你的PublishableKey
+flutter build web --release --dart-define=AGENT_API_URL=https://你的域名/api
 ```
 
-构建产物位于 `build/web`。
+构建产物位于 `build/web`。公网环境必须通过 HTTPS 访问 API。

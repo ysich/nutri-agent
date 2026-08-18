@@ -8,12 +8,12 @@ import 'settings_page.dart';
 class HomeShell extends StatefulWidget {
   const HomeShell({
     super.key,
-    required this.cloudEnabled,
+    required this.serverSyncEnabled,
     this.accountEmail,
     this.onSignOut,
   });
 
-  final bool cloudEnabled;
+  final bool serverSyncEnabled;
   final String? accountEmail;
   final Future<void> Function()? onSignOut;
 
@@ -47,7 +47,7 @@ class _HomeShellState extends State<HomeShell> {
                     const ReviewPage(),
                     const ChatPage(),
                     SettingsPage(
-                      cloudEnabled: widget.cloudEnabled,
+                      serverSyncEnabled: widget.serverSyncEnabled,
                       accountEmail: widget.accountEmail,
                       onSignOut: widget.onSignOut,
                     ),
