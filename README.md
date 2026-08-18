@@ -10,7 +10,7 @@
 - 晚间复盘计划内已完成、替换和额外摄入的食物。
 - 支持 Agent 对话，并以“建议”的形式更新长期记忆，绝不自动写入。
 - 通过支持视觉能力的模型解析营养成分表图片。
-- 提供 Flutter 移动客户端骨架，预留加密和本地存储边界。
+- 提供支持 Web 的 Flutter 客户端骨架，预留加密和本地存储边界。
 - 提供基于 `@earendil-works/pi-agent-core` 和 `pi-ai` 的 Node.js API。
 
 移动应用是数据的唯一事实来源。API 本身不保存状态：每次请求只携带当前操作所需的
@@ -20,7 +20,7 @@
 
 ```text
 apps/api       Node.js + TypeScript Agent API
-apps/mobile    Flutter 客户端
+apps/mobile    Flutter 客户端（当前支持 Web）
 contracts      HTTP 接口契约与示例请求
 ```
 
@@ -55,6 +55,19 @@ flutter run --dart-define=AGENT_API_URL=http://10.0.2.2:8787
 
 Android 模拟器使用 `10.0.2.2` 访问宿主机。iOS 模拟器请使用
 `http://127.0.0.1:8787`；真机请使用宿主机的局域网地址。
+
+运行 Web 版本：
+
+```powershell
+cd apps/mobile
+flutter run -d chrome --dart-define=AGENT_API_URL=http://localhost:8787
+```
+
+构建 Web 版本：
+
+```powershell
+flutter build web --dart-define=AGENT_API_URL=https://你的API域名
+```
 
 ## 安全边界
 
